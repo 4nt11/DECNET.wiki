@@ -47,7 +47,7 @@ Build a deception network and bring containers up. Also launches the collector, 
 
 ```bash
 sudo decnet deploy --mode unihost --deckies 5 --interface eth0 --randomize-services
-sudo decnet deploy --mode unihost --deckies 3 --services ssh,smb --log-target 192.168.1.5:5140
+sudo decnet deploy --mode unihost --deckies 3 --services ssh,smb --log-file /var/log/decnet/decnet.log
 sudo decnet deploy --config ./fleet.ini --api --api-port 8000
 decnet deploy --mode unihost --deckies 3 --randomize-services --dry-run
 ```
