@@ -18,7 +18,7 @@ DECNET is built and maintained with the help of a small number of generous spons
 
 > Note: logo images must be uploaded to the wiki repo separately; the paths below are placeholders.
 
-- ![SecureJump](sponsor-logos/securejump.jpg)
+- ![SecureJump](sponsor-logos/securejump.png)
 - ![Xmartlab](sponsor-logos/xmartlab.jpg)
 
 ## Thank You
