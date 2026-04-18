@@ -1,88 +1,104 @@
-# Module Reference: Services
+# Module Reference — Services
 
-Code-level view of every service plugin under `decnet/services/`. For the user-facing description of what each honeypot does (personas, credentials, bait), see [Services catalog](Services-Catalog). For writing your own plugin, see [Writing a Service Plugin](Writing-a-Service-Plugin).
+Every module under `decnet/services/`. This is the *code* view — for the user-facing description of each honeypot (what it emulates, what the captured attacker interaction looks like, which personas are supported) see [Services Catalog](Services-Catalog). For bring-your-own definitions see [Custom Services](Custom-Services).
 
-Citation format: `decnet/services/<file>::<symbol>`.
-
----
-
-## Core
-
-### `services/base.py::BaseService`
-
-Abstract contract every plugin implements. Class attributes:
-
-- `name: str` — unique slug (e.g. `"ssh"`).
-- `ports: list[int]` — ports the service listens on inside the container.
-- `default_image: str` — Docker image tag, or `"build"` when a Dockerfile context is needed.
-- `fleet_singleton: bool = False` — `True` means the service runs once fleet-wide, not per-decky (used by the sniffer).
-
-Methods:
-
-- `compose_fragment(decky_name, log_target, service_cfg) -> dict` — **abstract**; returns the docker-compose service dict. Networking keys are injected by the composer and **must not** be set here.
-- `dockerfile_context() -> Path | None` — return the build-context path if a custom image is needed; `None` means `default_image` is pulled directly.
-
-### `services/registry.py`
-
-Plugin auto-discovery.
-
-- `registry.py::_load_plugins` — walks `decnet/services/`, imports every module, and collects all `BaseService` subclasses.
-- `registry.py::register_custom_service` — register an out-of-tree plugin at runtime (used by tests and third-party integrations).
-- `registry.py::get_service(name)` — fetch one plugin by slug.
-- `registry.py::all_services()` — return `{slug: instance}` for every registered plugin.
+Citation format: `decnet/services/<module>.py::<symbol>`.
 
 ---
 
-## Service plugins
+## Framework
 
-All rows are subclasses of `BaseService`. The `Image` column is `build` for every in-tree plugin — each one ships a Dockerfile context under `templates/<slug>/`. See [Service Personas](Service-Personas) and [Archetypes](Archetypes) for how they're composed into deckies.
+### `decnet/services/__init__.py`
 
-| Slug | Ports | Image | Class | One-line description |
-|------|-------|-------|-------|----------------------|
-| `conpot` | 502, 161 (UDP), 80 | build | `ConpotService` | ICS/SCADA honeypot covering Modbus, SNMP, and HTTP. |
-| `docker_api` | 2375, 2376 | build | `DockerAPIService` | Fake Docker Engine API (unauthenticated + TLS ports). |
-| `elasticsearch` | 9200 | build | `ElasticsearchService` | Exposed Elasticsearch REST endpoint with index bait. |
-| `ftp` | 21 | build | `FTPService` | vsftpd honeypot with captured-upload persistence. |
-| `http` | 80, 443 | build | `HTTPService` | Realistic HTTP/HTTPS web server with persona templates. |
-| `https` | 443 | build | `HTTPSService` | TLS-terminated web persona (paired with `http` or standalone). |
-| `imap` | 143, 993 | build | `IMAPService` | Dovecot IMAP/IMAPS with fake mailboxes. |
-| `k8s` | 6443, 8080 | build | `KubernetesAPIService` | Mock Kubernetes API server surface. |
-| `ldap` | 389, 636 | build | `LDAPService` | OpenLDAP with a seeded fake directory. |
-| `llmnr` | 5355, 5353 | build | `LLMNRService` | LLMNR/mDNS/NBNS poisoning detector. |
-| `mongodb` | 27017 | build | `MongoDBService` | Exposed MongoDB with unauthenticated collections. |
-| `mqtt` | 1883 | build | `MQTTService` | Mosquitto broker with discoverable topics. |
-| `mssql` | 1433 | build | `MSSQLService` | SQL Server persona emulating login + TDS banner. |
-| `mysql` | 3306 | build | `MySQLService` | MySQL server with weak creds and seeded schema. |
-| `pop3` | 110, 995 | build | `POP3Service` | Dovecot POP3/POP3S counterpart to `imap`. |
-| `postgres` | 5432 | build | `PostgresService` | PostgreSQL server with bait databases. |
-| `rdp` | 3389 | build | `RDPService` | RDP (xrdp) honeypot with credential capture. |
-| `redis` | 6379 | build | `RedisService` | Unauthenticated Redis with bait keys. |
-| `sip` | 5060 | build | `SIPService` | SIP/VoIP registrar bait. |
-| `smb` | 445, 139 | build | `SMBService` | Samba server with seeded fake shares. |
-| `smtp` | 25, 587 | build | `SMTPService` | Postfix SMTP endpoint with auth capture. |
-| `smtp_relay` | 25, 587 | build | `SMTPRelayService` | Open-relay bait — accepts any RCPT TO and delivers. |
-| `sniffer` | — | build | `SnifferService` | Fleet-wide passive MACVLAN sniffer (`fleet_singleton=True`). |
-| `snmp` | 161 (UDP) | build | `SNMPService` | SNMP agent with fake MIB tree. |
-| `ssh` | 22 | build | `SSHService` | Interactive OpenSSH (replaces Cowrie) for realistic fingerprints. |
-| `telnet` | 23 | build | `TelnetService` | Real `busybox telnetd` with rsyslog logging pipeline. |
-| `tftp` | 69 (UDP) | build | `TFTPService` | TFTP server bait for firmware-fetch probing. |
-| `vnc` | 5900 | build | `VNCService` | VNC server with weak auth. |
+Empty package marker.
+
+### `decnet/services/base.py`
+
+Defines the contract every plugin implements. The registry auto-discovers every `BaseService` subclass at import time, so adding a service is just dropping a new file here.
+
+- `decnet/services/base.py::BaseService` — abstract base with class attributes `name`, `ports`, `default_image`, `fleet_singleton` and the abstract `compose_fragment(decky_name, log_target=None, service_cfg=None)`.
+- `decnet/services/base.py::BaseService.compose_fragment` — return the docker-compose service dict. Networking keys (`networks`, `ipv4_address`) are injected by the composer and must NOT be returned here. Include `image` / `build`, `environment`, `volumes`, `restart`, and service-specific options.
+- `decnet/services/base.py::BaseService.dockerfile_context` — return the build-context directory, or `None` when `default_image` is used directly.
+
+### `decnet/services/registry.py`
+
+Plugin registry. All modules under `decnet.services.` are imported lazily on first call; each `BaseService` subclass in the package is instantiated once and keyed by its `.name`.
+
+- `decnet/services/registry.py::_load_plugins` — walk the package with `pkgutil.iter_modules`, import everything except `base` and `registry`, instantiate every `BaseService.__subclasses__()`.
+- `decnet/services/registry.py::register_custom_service` — register a dynamically-built `CustomService` (used for `[custom-*]` INI sections; see [Custom Services](Custom-Services)).
+- `decnet/services/registry.py::get_service` — lookup a service by name, raise `KeyError` on miss.
+- `decnet/services/registry.py::all_services` — return a copy of the registry dict.
 
 ---
 
-## How they're assembled
+## Plugin catalogue
 
-- `engine/deployer.py` reads the archetype-selected slugs and calls each plugin's `compose_fragment()` to build `docker-compose.yml`. See [Module Reference: Workers](Module-Reference-Workers) for the deployer internals.
-- The canonical `syslog_bridge.py` is copied into every active build context by `engine/deployer.py::_sync_logging_helper` so each container forwards logs identically. See [Logging](Logging-and-Syslog).
+All plugins except `sniffer` are per-decky (`fleet_singleton=False`). All plugins set `default_image="build"`, meaning the corresponding `templates/<name>/` Dockerfile is built at deploy time with `BASE_IMAGE` injected from the decky's distro. The `NODE_NAME` env var is always set to the decky name; the `LOG_TARGET` env var is set when the composer has a `log_target` (syslog forward address). Persona keys listed are those consulted by `compose_fragment(service_cfg=...)` from the INI `[decky.service]` subsection.
+
+| Service | Ports | Template | Persona keys |
+| --- | --- | --- | --- |
+| `ssh` | 22 | `templates/ssh` | `password`, `hostname` |
+| `smb` | 445, 139 | `templates/smb` | service-specific |
+| `rdp` | 3389 | `templates/rdp` | service-specific |
+| `http` | 80, 443 | `templates/http` | `server_header`, `response_code`, `fake_app`, `extra_headers`, `custom_body`, `files` |
+| `https` | 443 | `templates/https` | service-specific |
+| `ftp` | 21 | `templates/ftp` | service-specific |
+| `mysql` | 3306 | `templates/mysql` | service-specific |
+| `postgres` | 5432 | `templates/postgres` | service-specific |
+| `redis` | 6379 | `templates/redis` | service-specific |
+| `mongodb` | 27017 | `templates/mongodb` | service-specific |
+| `mssql` | 1433 | `templates/mssql` | service-specific |
+| `elasticsearch` | 9200 | `templates/elasticsearch` | service-specific |
+| `telnet` | 23 | `templates/telnet` | service-specific |
+| `vnc` | 5900 | `templates/vnc` | service-specific |
+| `snmp` | 161 | `templates/snmp` | service-specific |
+| `mqtt` | 1883 | `templates/mqtt` | service-specific |
+| `sip` | 5060 | `templates/sip` | service-specific |
+| `ldap` | 389, 636 | `templates/ldap` | service-specific |
+| `llmnr` | 5355, 5353 | `templates/llmnr` | service-specific |
+| `k8s` | 6443, 8080 | `templates/k8s` | service-specific |
+| `docker_api` | 2375, 2376 | `templates/docker_api` | service-specific |
+| `conpot` | 502, 161, 80 | `templates/conpot` | service-specific |
+| `tftp` | 69 | `templates/tftp` | service-specific |
+| `imap` | 143, 993 | `templates/imap` | service-specific |
+| `pop3` | 110, 995 | `templates/pop3` | service-specific |
+| `smtp` | 25, 587 | `templates/smtp` | service-specific |
+| `smtp_relay` | 25, 587 | `templates/smtp` (shared, with `SMTP_OPEN_RELAY=1`) | service-specific |
+| `sniffer` | — | `templates/sniffer` | — (fleet singleton) |
+
+Per-service notes:
+
+- `decnet/services/ssh.py::SSHService` — real OpenSSH server (not Cowrie) so that fingerprinting cannot trivially identify the honeypot. Auth, sudo, and interactive commands are forwarded to stdout as RFC 5424 by the container's rsyslog bridge. Bind-mounts a per-decky quarantine directory at `/var/lib/decnet/artifacts/<decky>/ssh` onto the in-container path `/var/lib/systemd/coredump` so attacker drops (`scp`/`sftp`/`wget`) are captured out of band while looking benign from inside.
+- `decnet/services/smb.py::SMBService` — SMB 1/2/3 honeypot on 445 + 139 (NetBIOS).
+- `decnet/services/rdp.py::RDPService` — Remote Desktop Protocol on 3389.
+- `decnet/services/http.py::HTTPService` — HTTP/HTTPS on 80 + 443 with optional `server_header`, `response_code`, `fake_app` (e.g. `wordpress`), `extra_headers` (dict or JSON string), `custom_body`, and an optional `files=<path>` bind mount to serve arbitrary content out of `/opt/html_files`.
+- `decnet/services/https.py::HTTPSService` — standalone HTTPS emulator on 443; shares no code with `http`.
+- `decnet/services/ftp.py::FTPService` — FTP control channel on 21.
+- `decnet/services/mysql.py::MySQLService` — MySQL wire protocol on 3306.
+- `decnet/services/postgres.py::PostgresService` — PostgreSQL startup handshake on 5432.
+- `decnet/services/redis.py::RedisService` — RESP protocol on 6379.
+- `decnet/services/mongodb.py::MongoDBService` — MongoDB wire protocol on 27017.
+- `decnet/services/mssql.py::MSSQLService` — TDS pre-login on 1433.
+- `decnet/services/elasticsearch.py::ElasticsearchService` — HTTP REST facade on 9200 emulating ES cluster endpoints.
+- `decnet/services/telnet.py::TelnetService` — Telnet negotiation + login prompt on 23.
+- `decnet/services/vnc.py::VNCService` — RFB 3.x handshake on 5900, emits VNC client-version fingerprints.
+- `decnet/services/snmp.py::SNMPService` — SNMP v1/v2c/v3 on 161/UDP.
+- `decnet/services/mqtt.py::MQTTService` — MQTT broker handshake on 1883.
+- `decnet/services/sip.py::SIPService` — SIP REGISTER / OPTIONS on 5060.
+- `decnet/services/ldap.py::LDAPService` — LDAPv3 bind on 389 + 636.
+- `decnet/services/llmnr.py::LLMNRService` — link-local multicast name resolution on 5355 + 5353 (mDNS bundled).
+- `decnet/services/k8s.py::KubernetesAPIService` — fake Kubernetes API on 6443 + 8080.
+- `decnet/services/docker_api.py::DockerAPIService` — fake Docker daemon socket exposed over TCP on 2375 + 2376.
+- `decnet/services/conpot.py::ConpotService` — upstream Conpot ICS/SCADA honeypot: Modbus (502), SNMP (161 UDP), HTTP (80).
+- `decnet/services/tftp.py::TFTPService` — TFTP RRQ/WRQ on 69/UDP.
+- `decnet/services/imap.py::IMAPService` — IMAP4 capability + login on 143 + 993.
+- `decnet/services/pop3.py::POP3Service` — POP3 USER/PASS on 110 + 995.
+- `decnet/services/smtp.py::SMTPService` — SMTP EHLO/AUTH on 25 + 587.
+- `decnet/services/smtp_relay.py::SMTPRelayService` — reuses the `smtp` template with `SMTP_OPEN_RELAY=1` to offer the open-relay persona beloved of spam bots.
+- `decnet/services/sniffer.py::SnifferService` — **fleet singleton**. Passive MACVLAN sniffer: no inbound ports, `cap_add: [NET_RAW, NET_ADMIN]`, extracts JA3/JA3S/JA4/JA4L TLS fingerprints plus connection metadata from the wire. Feeds the bounty table via the ingester.
 
 ---
 
-## See also
+## `decnet/custom_service.py`
 
-- [Services catalog](Services-Catalog) — user view: personas, creds, what each honeypot looks like to an attacker.
-- [Writing a Service Plugin](Writing-a-Service-Plugin) — step-by-step guide.
-- [Archetypes](Archetypes) — how slugs are bundled into OS personas.
-- [Design overview](Design-Overview)
-- [REST API](REST-API-Reference)
-- [Logging](Logging-and-Syslog)
-- [Developer guide](Developer-Guide)
+See the [Core reference](Module-Reference-Core#decnetcustom_servicepy). `CustomService` is a `BaseService` subclass instantiated from `[custom-*]` INI sections and registered via `register_custom_service()`.
