@@ -7,23 +7,23 @@ DECNET is built and maintained with the help of a small number of generous spons
 ### SecureJump
 
 - Website: https://securejump.cl
-- Offensive-security and adversary-simulation outfit based in Chile. SecureJump's red-team crew has contributed threat-model input that shaped DECNET's decoy-service realism and fingerprint spoofing.
+- Offensive-security and adversary-simulation outfit based in Chile. SecureJump's red-team crew (me, myself and I) has contributed threat-model input that shaped DECNET's decoy-service realism and fingerprint spoofing. It's my company, call us!
 
 ### Xmartlab
 
 - Website: https://xmartlab.com
-- Engineering lab sponsoring infrastructure, test hardware, and maintainer time. Xmartlab hosts the build and integration environment used for DECNET's swarm-mode testing.
+- Cybersecurity firm outfit based in Chile. Xmartlab's helping on the business side of the project, plus giving me ideas and testing my patience from time to time. Love ya. I work here too, and proud!
 
 ## Logos
 
 > Note: logo images must be uploaded to the wiki repo separately; the paths below are placeholders.
 
-- ![SecureJump](sponsor-logos/securejump.png)
-- ![Xmartlab](sponsor-logos/xmartlab.png)
+- ![SecureJump](sponsor-logos/securejump.jpg)
+- ![Xmartlab](sponsor-logos/xmartlab.jpg)
 
 ## Thank You
 
-To SecureJump and Xmartlab — thank you for keeping the lights on, the containers running, and the decoys convincing.
+To SecureJump and Xmartlab — thank you for keeping the lights on, giving me the support I need, and keeping the deckies convincing.
 
 ---
 
