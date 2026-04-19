@@ -107,50 +107,42 @@ path calls `load_ini` and `build_deckies_from_ini`.
      \__________________|__________________/
                         |
                isolated mgmt / SIEM
+                        |
+                 [master] — swarmctl, listener, ingester, CA
 ```
 
-Each real host runs a UNIHOST-shaped deployment over its own slice of the IP
-space. An external orchestrator (Ansible, sshpass-driven scripts, etc.)
-invokes `decnet deploy --mode swarm ...` on each host in turn. The CLI
-currently accepts `swarm` as a valid mode — the fleet-wide orchestration layer
-lives outside the DECNET binary and is the operator's responsibility. See the
-README's architecture section for the intended shape.
+SWARM has a dedicated page: **[SWARM Mode](SWARM-Mode)**. That page is the
+authoritative reference for setup, enrollment, the log pipeline, and
+troubleshooting.
 
-### CLI
+In brief: DECNET ships a **master** (`decnet swarmctl` + `decnet listener`)
+that orchestrates **workers** (`decnet agent` + `decnet forwarder`) over
+HTTP+mTLS on port 8770/8765 and syslog-over-TLS (RFC 5425) on port 6514.
+A self-managed CA at `~/.decnet/ca/` signs every worker cert at enrollment.
 
-Run on each host, coordinating IP ranges so deckies do not collide:
-
-```
-# host-A
-sudo decnet deploy \
-     --mode swarm \
-     --deckies 3 \
-     --interface eth0 \
-     --ip-start 192.168.1.10 \
-     --randomize-services
-
-# host-B
-sudo decnet deploy \
-     --mode swarm \
-     --deckies 3 \
-     --interface eth0 \
-     --ip-start 192.168.1.20 \
-     --randomize-services
-```
-
-`--ip-start` is the operator's primary tool for partitioning the subnet across
-hosts; `allocate_ips` in `decnet/network.py` starts sequentially from that
-address and skips reserved / in-use IPs.
-
-### INI
-
-For reproducible swarm rollouts, give each host its own INI and drive the
-rollout from Ansible (or similar):
+Typical first-time flow:
 
 ```
-decnet deploy --mode swarm --config ./host-A.ini
-decnet deploy --mode swarm --config ./host-B.ini
+# On the master:
+decnet swarmctl --daemon
+decnet listener --daemon
+decnet swarm enroll --name decky-vm --address 192.168.1.13 \
+     --out-dir /tmp/decky-vm-bundle
+
+# Ship the bundle to the worker, then on the worker:
+sudo decnet agent --daemon --agent-dir ~/.decnet/agent
+decnet forwarder --daemon --master-host <master-ip>
+
+# Back on the master:
+decnet swarm check
+decnet swarm list
+decnet deploy --mode swarm --deckies 6 --services ssh,smb
 ```
+
+`deploy --mode swarm` round-robins deckies across all enrolled workers,
+shards the compose config, and dispatches each shard to the matching
+agent. See [SWARM Mode](SWARM-Mode) for the full walkthrough, command
+reference, security posture, and troubleshooting matrix.
 
 ---
 
