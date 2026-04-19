@@ -267,3 +267,171 @@ Shared helpers for the `LOG_TARGET` env var used by service plugins.
 ---
 
 See [Module Reference — Core](Module-Reference-Core) for top-level modules (cli, composer, telemetry, etc.) and [Module Reference — Web](Module-Reference-Web) for the FastAPI surface and DB layer.
+
+---
+
+## Swarm — `decnet/swarm/`
+
+Master-side orchestration of multi-host deployments: HTTP clients for the worker daemons, the PKI that signs their certs, the tar helper that packages the working tree for a remote update, and the syslog-over-TLS forwarder/listener pair. Everything in this package runs either on the master or on every worker that needs to talk back to it — there is no third role.
+
+See [PKI and mTLS](PKI-and-mTLS) for the cert-chain details, cert layout, and why CN is not actually validated at the handler level.
+
+### `decnet/swarm/__init__.py`
+
+Re-exports `AgentClient`, `UpdaterClient`, `MasterIdentity`, `ensure_master_identity`, and the `pki` submodule. Importing `decnet.swarm` is enough for CLI-level callers; nothing else is considered public.
+
+### `decnet/swarm/client.py`
+
+Async HTTP client for the worker-side agent daemon (port 8765). One instance per worker target; `httpx.AsyncClient` is re-used across calls.
+
+- `decnet/swarm/client.py::AgentClient.__init__` — accepts either a `host` dict (from `swarm_hosts` DB rows) or a raw `address` string, resolves the master's own cert bundle via `MasterIdentity`, and builds the mTLS `ssl.SSLContext`. `agent_port` defaults to 8765. `verify_hostname=False` by default — we pin by CA chain, not DNS, because workers enroll with whatever SANs the operator chose.
+- `decnet/swarm/client.py::AgentClient.deploy` — `POST /deploy` with a serialized `DecnetConfig` + `dry_run` + `no_cache`. Read timeout is bumped to 600 s because `docker compose build` can be very slow on underpowered workers.
+- `decnet/swarm/client.py::AgentClient.teardown` — `POST /teardown` with optional `decky_id`.
+- `decnet/swarm/client.py::AgentClient.health` — `GET /health`. The master never gets to this handler without a valid cert (uvicorn rejects the handshake) — this is a real liveness probe, not an auth endpoint.
+- `decnet/swarm/client.py::AgentClient.status` — `GET /status`.
+- mTLS wiring (in `__init__`): `ctx.load_cert_chain(...)`, `ctx.load_verify_locations(cafile=...)`, `ctx.verify_mode = ssl.CERT_REQUIRED`, `ctx.check_hostname = self._verify_hostname`.
+
+### `decnet/swarm/updater_client.py`
+
+Sibling client for the self-updater daemon (port 8766). Same mTLS pattern as `AgentClient` but targets a different port and uses multipart/form-data for tarball uploads.
+
+- `decnet/swarm/updater_client.py::UpdaterClient.__init__` — `updater_port=8766`, same `MasterIdentity` bundle as `AgentClient`. The master uses one cert for both; the TLS layer doesn't care which daemon answers.
+- `decnet/swarm/updater_client.py::UpdaterClient.health` — `GET /health`.
+- `decnet/swarm/updater_client.py::UpdaterClient.update` — `POST /update` with `tarball: bytes` + `sha: str` as multipart fields. 180 s read timeout covers tarball upload + `pip install` + probe-with-retry.
+- `decnet/swarm/updater_client.py::UpdaterClient.update_self` — `POST /update-self`; sends `confirm_self=true` to pass the server-side safety check (see [Remote-Updates](Remote-Updates)). Tolerates the mid-response disconnect that `os.execv` causes by catching `RemoteProtocolError` and treating it as "success pending `/health` poll".
+- `decnet/swarm/updater_client.py::UpdaterClient.rollback` — `POST /rollback`, 404 if no `prev/` slot.
+
+### `decnet/swarm/pki.py`
+
+The one place in the codebase that holds a private key. Everything else consumes `IssuedCert` bundles it produces.
+
+- `decnet/swarm/pki.py::DEFAULT_CA_DIR` = `~/.decnet/ca`; `decnet/swarm/pki.py::DEFAULT_AGENT_DIR` = `~/.decnet/agent`.
+- `CA_KEY_BITS = 4096`, `WORKER_KEY_BITS = 2048`, `CA_VALIDITY_DAYS = 3650`, `WORKER_VALIDITY_DAYS = 825`.
+- `decnet/swarm/pki.py::CABundle` — `(key_pem: bytes, cert_pem: bytes)` dataclass for the CA private key + self-signed cert.
+- `decnet/swarm/pki.py::IssuedCert` — `(key_pem, cert_pem, ca_cert_pem, fingerprint_sha256: str)` for a signed leaf bundle. `fingerprint_sha256` is what the DB stores for out-of-band enrollment audit.
+- `decnet/swarm/pki.py::generate_ca` — RSA-4096, self-signed, `BasicConstraints(ca=True, path_length=0)`, `KeyUsage(key_cert_sign=True, crl_sign=True)`, signed with SHA-256, 10-year validity.
+- `decnet/swarm/pki.py::issue_worker_cert` — RSA-2048 leaf, CN = caller-supplied `worker_name` (`hostname` for agent certs, `updater@hostname` for updater certs), SANs built from the list the caller passes (IPs parsed as `IPAddress`, everything else as `DNSName`), `ExtKeyUsage(serverAuth, clientAuth)` — both flags because the worker is a server to the master and a client when it forwards logs.
+- `decnet/swarm/pki.py::write_worker_bundle` — writes `worker.key` (mode 0600), `worker.crt`, `ca.crt` into the bundle dir. Updater bundles write to `~/.decnet/updater/` with `updater.key` / `updater.crt` names instead.
+- `decnet/swarm/pki.py::load_worker_bundle` — loads an `IssuedCert` off disk; used by the agent/updater at startup.
+- `decnet/swarm/pki.py::fingerprint` — `sha256(cert_pem_der).hexdigest()`. Cheap, deterministic, stable across cert re-encodings.
+
+### `decnet/swarm/tar_tree.py`
+
+Builds the working-tree tarball that `decnet swarm update` ships to the updater.
+
+- `decnet/swarm/tar_tree.py::DEFAULT_EXCLUDES` — filter tuple: `.venv/`, `__pycache__/`, `.git/`, `wiki-checkout/`, `*.pyc`, `*.pyo`, `*.db*`, `*.log`, `.pytest_cache/`, `.mypy_cache/`, `.tox/`, `*.egg-info/`, `decnet-state.json`, `master.log`, `master.json`, `decnet.db*`. These are enforced regardless of `.gitignore` so untracked dev artefacts never leak onto workers.
+- `decnet/swarm/tar_tree.py::_is_excluded` — `fnmatch` the relative path *and* every leading subpath so a pattern like `.git/` excludes everything underneath.
+
+### `decnet/swarm/log_forwarder.py`
+
+Worker → master half of the RFC 5425 syslog-over-TLS pipeline. Wakes up periodically, reads new lines from the local log file, frames them octet-counted per RFC 5425, and writes them over an mTLS connection to port 6514 on the master.
+
+- `decnet/swarm/log_forwarder.py::ForwarderConfig` — dataclass: `log_path`, `master_host`, `master_port=6514`, `agent_dir=~/.decnet/agent`, optional `state_db` for byte-offset persistence.
+- Plaintext syslog across hosts is forbidden by project policy — see [Syslog over TLS](#) notes. Loopback only may use plaintext.
+
+### `decnet/swarm/log_listener.py`
+
+Master-side RFC 5425 receiver. One mTLS-protected TCP socket on 6514; accepts connections from any worker whose cert is signed by the DECNET CA.
+
+- `decnet/swarm/log_listener.py::ListenerConfig` — `log_path`, `json_path`, `bind_host="0.0.0.0"`, `bind_port=6514`, `ca_dir=~/.decnet/ca`.
+- `decnet/swarm/log_listener.py::build_listener_ssl_context` — server-side `ssl.SSLContext`: master presents `ca/master/worker.crt`, requires the peer to present a DECNET CA-signed cert. The CN on the peer cert is the authoritative worker identity — the RFC 5424 HOSTNAME field is untrusted input and is never used for authentication.
+
+---
+
+## Agent — `decnet/agent/`
+
+Worker-side daemon. FastAPI app behind uvicorn with mTLS on port 8765. Accepts deploy / teardown / status requests from the master and executes them locally.
+
+See [Remote-Updates](Remote-Updates) for the lifecycle management around this process — the agent is not self-supervising.
+
+### `decnet/agent/__init__.py`
+
+Empty package marker.
+
+### `decnet/agent/app.py`
+
+- `decnet/agent/app.py::DeployRequest` — pydantic body model: `{config: DecnetConfig, dry_run: bool, no_cache: bool}`.
+- `decnet/agent/app.py::TeardownRequest` — `{decky_id: str | None}`.
+- `decnet/agent/app.py::MutateRequest` — `{decky_id: str, services: list[str]}` (reserved; handler returns 501).
+- `GET /health` — returns `{"status": "ok", "marker": "..."}`. mTLS still required — the master's liveness probe carries its cert.
+- `GET /status` — awaits `executor.status()`; returns the worker's current deployment snapshot.
+- `POST /deploy` — calls `executor.deploy(config, dry_run, no_cache)`. Returns `{"status": "deployed", "deckies": int}` on success, `HTTPException(500)` with the caught exception's message on failure.
+- `POST /teardown` — calls `executor.teardown(decky_id)`.
+- `POST /mutate` — stub. Returns 501. Per-decky mutation is currently performed as a full `/deploy` with an updated `DecnetConfig` to avoid duplicating mutation logic worker-side.
+- FastAPI app itself is built with `docs_url=None`, `redoc_url=None`, `openapi_url=None` — no interactive docs on workers.
+
+### `decnet/agent/server.py`
+
+uvicorn launcher. Not the app process itself — spawns uvicorn as a subprocess so signals land on a predictable PID and the tls-related flags live in one place.
+
+- Requires `~/.decnet/agent/{worker.key, worker.crt, ca.crt}`. Missing bundle → prints an instructional error, exits 2 (operator likely forgot `swarm enroll`).
+- Spawns `python -m uvicorn decnet.agent.app:app --host HOST --port PORT --ssl-keyfile <worker.key> --ssl-certfile <worker.crt> --ssl-ca-certs <ca.crt> --ssl-cert-reqs 2`. The `2` is `ssl.CERT_REQUIRED` — no cert = TCP reset before any handler runs.
+
+### `decnet/agent/executor.py`
+
+Thin async shim between the FastAPI handlers and the existing unihost orchestration code.
+
+- `decnet/agent/executor.py::deploy` — async wrapper around `decnet.engine.deployer.deploy`. Runs the blocking work off the event loop. If the worker's local NIC/subnet differs from what the master serialised, the config is relocalised before deploy (see `engine.deployer` for the rewriting rules).
+- `decnet/agent/executor.py::teardown` — async wrapper around `decnet.engine.deployer.teardown`.
+- `decnet/agent/executor.py::status` — calls `decnet.config.load_state()` and returns the snapshot dict verbatim.
+
+Reads: `decnet-state.json`, Docker daemon. Writes: whatever the engine writes (compose file, docker networks/containers, state file).
+
+---
+
+## Updater — `decnet/updater/`
+
+Worker-side self-update daemon. FastAPI app behind uvicorn with mTLS on port 8766. Runs from `/opt/decnet/venv/` initially, and from `/opt/decnet/updater/venv/` after the first successful `--include-self` push. Never modified by a normal `/update`.
+
+This is the daemon that owns the agent's lifecycle during a push — see [Remote-Updates](Remote-Updates) for the operator-facing view and [PKI and mTLS](PKI-and-mTLS) for the cert story.
+
+### `decnet/updater/__init__.py`
+
+Empty package marker.
+
+### `decnet/updater/app.py`
+
+- `decnet/updater/app.py::_Config` — module-level holder for the three paths the handlers need (`install_dir`, `updater_install_dir`, `agent_dir`). Defaults come from `DECNET_UPDATER_INSTALL_DIR` / `DECNET_UPDATER_UPDATER_DIR` / `DECNET_UPDATER_AGENT_DIR`, which `server.py` sets before spawning uvicorn.
+- `decnet/updater/app.py::configure` — injected-paths setter used by the server launcher. Must run before serving.
+- `GET /health` — returns `{"status": "ok", "role": "updater", "releases": [...]}`. The `role` field is the only thing that distinguishes this from the agent's `/health` to a caller that doesn't track ports.
+- `GET /releases` — `{"releases": [...]}`; each release is `{slot, sha, installed_at}`.
+- `POST /update` — multipart: `tarball: UploadFile`, `sha: str`. Delegates to `executor.run_update`. Returns 500 on generic `UpdateError`, 409 if the update was already rolled back (operator should read the response body for stderr + probe transcripts).
+- `POST /update-self` — multipart: `tarball`, `sha`, `confirm_self: str`. The `confirm_self.lower() != "true"` guard is non-negotiable; there is no auto-rollback on this path.
+- `POST /rollback` — no body. 404 if there's no `prev/` slot (fresh install), 500 on other failure.
+- FastAPI app built with `docs_url=None`, `redoc_url=None`, `openapi_url=None`.
+
+### `decnet/updater/server.py`
+
+Same shape as the agent's server launcher — spawns uvicorn with mTLS flags. Reads `~/.decnet/updater/{updater.key, updater.crt, ca.crt}`.
+
+Before spawning uvicorn, exports:
+
+- `DECNET_UPDATER_INSTALL_DIR` — release root (`/opt/decnet` by default).
+- `DECNET_UPDATER_UPDATER_DIR` — updater's own install root (`<install_dir>/updater`).
+- `DECNET_UPDATER_AGENT_DIR` — agent bundle dir (for the local mTLS health probe after an update).
+- `DECNET_UPDATER_BUNDLE_DIR` — the updater's own cert bundle (`~/.decnet/updater/`).
+- `DECNET_UPDATER_HOST`, `DECNET_UPDATER_PORT` — needed so `run_update_self` can rebuild the operator-visible `decnet updater ...` command line when it `os.execv`s into the new binary.
+
+### `decnet/updater/executor.py`
+
+The heart of the update pipeline. Every seam is named `_foo` and monkeypatched by tests so the test suite never shells out.
+
+- `decnet/updater/executor.py::DEFAULT_INSTALL_DIR` = `/opt/decnet`.
+- `decnet/updater/executor.py::UpdateError(RuntimeError)` — carries `stderr: str` (pip output) and `rolled_back: bool`.
+- `decnet/updater/executor.py::Release` — `(slot: str, sha: str | None, installed_at: datetime | None)` dataclass, what `/releases` returns.
+- `decnet/updater/executor.py::list_releases` — scans `install_dir/releases/*/release.json`; returns them oldest-first.
+- `decnet/updater/executor.py::run_update` — the big one. Extracts the tarball into `active.new/`, runs `_run_pip`, rotates, `_stop_agent`, `_spawn_agent`, `_probe_agent`. On probe failure: flip symlink back to `prev`, restart agent, re-probe, raise `UpdateError(rolled_back=True)`.
+- `decnet/updater/executor.py::run_rollback` — symbolic wrapper around the swap-and-restart path, for manual use via `POST /rollback`.
+- `decnet/updater/executor.py::run_update_self` — separate pipeline targeting `updater_install_dir`. Does not call `_stop_agent`/`_spawn_agent`; ends in `os.execv` so the process image is replaced. Rebuilds the argv from env vars (see `server.py` above) — `sys.argv[1:]` is the uvicorn subprocess invocation and cannot be reused.
+- `decnet/updater/executor.py::_run_pip` — on first use, bootstraps `<install_dir>/venv/` with the full dep tree; subsequent calls use `--force-reinstall --no-deps` so the near-no-op case is cheap.
+- `decnet/updater/executor.py::_spawn_agent` — `subprocess.Popen([<venv>/bin/decnet, "agent", "--daemon"], start_new_session=True, cwd=install_dir)`. Writes the new PID to `agent.pid`. `cwd=install_dir` is what lets a persistent `<install_dir>/.env.local` take effect.
+- `decnet/updater/executor.py::_stop_agent` — SIGTERM the PID in `agent.pid`, wait up to `AGENT_RESTART_GRACE_S`, SIGKILL the survivor. Falls back to `_discover_agent_pids` when no pidfile exists (manually-started agents) so restart is reliable regardless of how the agent was originally launched.
+- `decnet/updater/executor.py::_discover_agent_pids` — scans `/proc/*/cmdline` for any process whose argv contains `decnet` + `agent`. Skips its own PID. Returns an int list.
+- `decnet/updater/executor.py::_probe_agent` — mTLS `GET https://127.0.0.1:8765/health` up to 10 times with 1 s backoff. Uses a bare `ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)` rather than `ssl.create_default_context()` — on Python 3.13 the default context enables `VERIFY_X509_STRICT`, which rejects CA certs without AKI (which `generate_ca` doesn't emit).
+- `decnet/updater/executor.py::_shared_venv` — returns `<install_dir>/venv`. Central so every caller agrees on one path.
+
+Reads: nothing persistent before the first update; afterwards, the release directories under `install_dir/releases/`. Writes: the release directories, `agent.pid`, `agent.spawn.log`, and the `current` symlink.
+
+### `decnet/updater/routes/`
+
+Reserved for handler splits once the app grows. All routes currently live in `app.py`.
