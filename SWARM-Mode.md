@@ -240,6 +240,10 @@ decnet swarm enroll \
      --out-dir /tmp/decky-vm-bundle
 ```
 
+Add `--updater` to also issue a second bundle for the remote-update
+daemon (see [Remote-Updates](Remote-Updates)); the updater bundle lands
+in `/tmp/decky-vm-bundle-updater/`.
+
 `--name` is the worker's DECNET identity — it becomes the cert CN and the
 `source_worker` tag on every log line forwarded from that host. Pick names
 you can grep for. Must be unique; re-enrolling the same name is rejected.
@@ -441,6 +445,21 @@ Synchronously polls every active/enrolled agent's `/health`. On success,
 flips status to `active` and stamps `last_heartbeat`. On failure, flips to
 `unreachable` and records the error.
 
+### `decnet swarm deckies`
+
+Lists every deployed decky across the swarm, joined with its owning worker
+host's identity. `swarm list` answers *which workers are enrolled*; this
+answers *which deckies are running and where*.
+
+```
+--host <name|uuid>  Filter to a single worker (name is looked up → uuid).
+--state <state>     Filter by shard state: pending | running | failed | torn_down.
+--json              Emit JSON, not a table.
+```
+
+Columns: `decky`, `host`, `address`, `state`, `services`. State is colored
+(green=running, red=failed, yellow=pending, dim=torn_down).
+
 ### `decnet swarm decommission`
 
 Marks a host `decommissioned` in the repo, tears down any running deckies
@@ -505,6 +524,14 @@ cannot impersonate another worker's name.
 ---
 
 ## Operational concerns
+
+### Pushing code updates without SSH
+
+Once enrolled with `--updater`, the master can push new code to workers
+over mTLS — no more `scp`/`sshpass` cycles. See
+[Remote-Updates](Remote-Updates) for the `decnet swarm update` command,
+auto-rollback semantics, and the `--include-self` opt-in for upgrading
+the updater itself.
 
 ### Master crash / restart
 
