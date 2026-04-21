@@ -25,6 +25,7 @@
 - [Database-Drivers](Database-Drivers)
 - [Systemd-Setup](Systemd-Setup)
 - [Logging-and-Syslog](Logging-and-Syslog)
+- [Service-Bus](Service-Bus)
 - [Web-Dashboard](Web-Dashboard)
 - [REST-API-Reference](REST-API-Reference)
 - [Mutation-and-Randomization](Mutation-and-Randomization)
