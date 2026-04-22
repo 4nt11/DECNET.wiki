@@ -38,6 +38,7 @@
 - [Developer-Guide](Developer-Guide)
 - [Design-Overview](Design-Overview)
 - [Writing-a-Service-Plugin](Writing-a-Service-Plugin)
+- [UI-Things](UI-Things)
 - [Module-Reference-Core](Module-Reference-Core)
 - [Module-Reference-Web](Module-Reference-Web)
 - [Module-Reference-Services](Module-Reference-Services)
