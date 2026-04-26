@@ -47,6 +47,7 @@
 - [PKI-and-mTLS](PKI-and-mTLS)
 - [Testing-and-CI](Testing-and-CI)
 - [Campaign-Clustering](Campaign-Clustering)
+- [Identity-Resolution](Identity-Resolution)
 - [Performance-Story](Performance-Story)
 - [Tracing-and-Profiling](Tracing-and-Profiling)
 

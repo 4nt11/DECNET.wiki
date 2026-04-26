@@ -151,6 +151,9 @@ Current topic families:
 | `attacker.observed`               | Correlator | first sighting; consumed by `decnet enrich` as a wake signal |
 | `attacker.scored`                 | Profiler   | post-enrichment score update; also wakes `decnet enrich` |
 | `attacker.intel.enriched`         | `decnet enrich` | `{attacker_ip, aggregate_verdict, providers}` after a threat-intel pass; webhook → SIEM |
+| `identity.formed`                 | _reserved (clusterer)_ | `{identity_uuid, observation_uuids: [...], confidence, first_seen_at}` — clusterer creates a new identity from one or more observations |
+| `identity.observation.linked`     | _reserved (clusterer)_ | `{identity_uuid, observation_uuid, confidence_after}` — observation attached / re-attached to an identity |
+| `identity.merged`                 | _reserved (clusterer)_ | `{winner_uuid, loser_uuid, observation_uuids: [...], confidence_after}` — two identities collapsed; subscribers re-key cached references to the winner |
 | `system.log`                      | _reserved_ | — |
 | `system.bus.health`               | Bus worker heartbeat | `{ts, uptime_s}` |
 
