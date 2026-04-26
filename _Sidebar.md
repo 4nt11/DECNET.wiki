@@ -18,6 +18,7 @@
 - [Networking-MACVLAN-IPVLAN](Networking-MACVLAN-IPVLAN)
 - [Deployment-Modes](Deployment-Modes)
 - [SWARM-Mode](SWARM-Mode)
+- [Tailscale-Global-Deployment](Tailscale-Global-Deployment)
 - [MazeNET](MazeNET)
 - [Remote-Updates](Remote-Updates)
 - [Environment-Variables](Environment-Variables)
