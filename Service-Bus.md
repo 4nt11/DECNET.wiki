@@ -148,6 +148,11 @@ Current topic families:
 | `topology.{id}.status`            | Mutator | `{state, reason}` |
 | `decky.{id}.state`                | _reserved_ | — |
 | `decky.{id}.traffic`              | _reserved_ | — |
+| `orchestrator.traffic.{decky_id}` | Orchestrator | `{kind: "traffic", protocol: "ssh", action, src_decky_uuid, dst_decky_uuid, success, payload, ts}` — synthetic inter-decky SSH traffic generated to keep the fleet from looking suspiciously static |
+| `orchestrator.file.{decky_id}`    | Orchestrator | `{kind: "file", protocol: "ssh", action, dst_decky_uuid, success, payload, ts}` — synthetic file create or edit (`action="file:create"` / `"file:edit"`) performed inside a decky via `docker exec`. Driven by the realism planner; rare ticks (~3%) carry callback-bearing canary content. |
+| `orchestrator.email.{decky_id}`   | Orchestrator | `{kind: "email", mail_decky_uuid, thread_id, message_id, in_reply_to, sender_email, recipient_email, subject, language, success, ts}` — one fake corporate email persona-driven by the realism content engine and dropped into a mail decky's spool. `decky_id` is the mail decky (the IMAP/POP3 host serving the mailbox). Producer changed from a separate `emailgen` worker to the unified orchestrator in the realism migration; topic shape is unchanged. |
+| `system.orchestrator.health`      | Orchestrator | standard worker heartbeat (covers traffic + file + email branches) |
+| `system.orchestrator.control`     | Orchestrator | admin-originated stop intents for the orchestrator loop |
 | `attacker.observed`               | Correlator | first sighting; consumed by `decnet enrich` as a wake signal |
 | `attacker.scored`                 | Profiler   | post-enrichment score update; also wakes `decnet enrich` |
 | `attacker.intel.enriched`         | `decnet enrich` | `{attacker_ip, aggregate_verdict, providers}` after a threat-intel pass; webhook → SIEM |
@@ -160,6 +165,10 @@ Current topic families:
 | `campaign.identity.assigned`      | Campaign clusterer | `{campaign_uuid, identity_uuid}` — identity attached / re-attached to a campaign |
 | `campaign.merged`                 | Campaign clusterer | `{winner_uuid, loser_uuid, identity_uuids: [...]}` — two campaigns collapsed; subscribers re-key cached references to the winner |
 | `campaign.unmerged`               | Campaign clusterer | `{resurrected_uuid, former_winner_uuid, identity_uuids: [...]}` — revocable-merge undo at the campaign layer |
+| `canary.{token_id}.placed`        | Planter (API + deploy hook) | `{token_id, decky_id, kind, instrumenter?, placement_path, placed_at}` — a canary artifact was successfully written into a decky's filesystem (or a passive token persisted) |
+| `canary.{token_id}.triggered`     | `decnet canary` worker | `{token_id, decky_id, src_ip, user_agent?, request_path?, dns_qname?, occurred_at, raw_headers?}` — attacker hit the HTTP slug or DNS subdomain; correlator + webhook fanout consume to attribute and forward |
+| `canary.{token_id}.revoked`       | API (`DELETE /tokens/{id}`) | `{token_id, decky_id, revoked_at}` — operator removed a token; subscribers may evict cached lookups by token id |
+| `system.canary.health`            | `decnet canary` worker | standard worker heartbeat |
 | `system.log`                      | _reserved_ | — |
 | `system.bus.health`               | Bus worker heartbeat | `{ts, uptime_s}` |
 

@@ -390,6 +390,79 @@ sudo decnet sniffer --daemon
 
 ---
 
+## decnet orchestrate
+
+`decnet/cli/orchestrator.py:10`
+
+Run the orchestrator worker — the long-lived loop that injects
+synthetic life into the running fleet (inter-decky SSH traffic, file
+plants and edits, fake corporate email drops). After the realism
+migration this single command covers what `decnet orchestrate` and
+`decnet emailgen run` did separately; both `decnet-emailgen.service`
+and the standalone CLI are gone.
+
+**Usage:** `decnet orchestrate [flags]`
+
+**Flags:**
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--interval`, `-i` | int (seconds) | `60` | Time between ticks. Each tick rolls one action across the weighted set `traffic` (45%) / `file` (45%) / `email` (10%). |
+| `--daemon`, `-d` | bool | `False` | Detach to background. Skip under systemd; the unit supervises directly. |
+| `--llm` / `--no-llm` | bool | env-driven | Enable or disable LLM enrichment of user-class file bodies. Default reads `$DECNET_REALISM_LLM` (any non-empty / non-`off` value enables). When the LLM is unreachable, a process-local circuit breaker trips after 3 consecutive failures and the worker falls back to deterministic templates for 60 s. |
+
+**Examples:**
+
+```bash
+decnet orchestrate                       # 60s tick, env decides LLM
+decnet orchestrate --interval 30         # double the rate
+decnet orchestrate --no-llm              # force template-only, ignore env
+DECNET_REALISM_LLM=ollama decnet orchestrate
+```
+
+See [Realism](Realism) for content classes, the persona pool, and
+how canary cultivation hooks into the same planner.
+
+---
+
+## decnet realism
+
+`decnet/cli/realism.py:25`
+
+Maintenance commands for the realism content engine. The only
+sub-command currently is `import-personas`. There is no `decnet
+realism run` — the long-lived worker is `decnet orchestrate`.
+
+### decnet realism import-personas
+
+Validate and install a JSON file as the host-wide global persona
+pool. Used for fleet (MACVLAN/IPVLAN) and SWARM-shard deckies that
+have no parent topology row. MazeNET-topology deckies use
+`Topology.email_personas` instead.
+
+**Usage:** `decnet realism import-personas <PATH> [--output PATH]`
+
+**Flags:**
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--output`, `-o` | path | resolved global pool | Override the destination. Defaults to `$DECNET_REALISM_PERSONAS`, then `/etc/decnet/email_personas.json`, then `~/.decnet/email_personas.json`. |
+
+**Examples:**
+
+```bash
+decnet realism import-personas ./personas.json
+decnet realism import-personas ./personas.json -o ~/.decnet/email_personas.json
+```
+
+The validator parses every entry into the `EmailPersona` schema
+(`decnet/realism/personas.py`), drops invalid entries with a
+warning, refuses to write when no entries are valid, and warns when
+fewer than two entries land (the email path needs at least two for
+sender/recipient pairs). Master-only — gated by `DECNET_MODE=master`.
+
+---
+
 ## decnet db-reset
 
 `decnet/cli.py:930`
@@ -430,5 +503,11 @@ DECNET_DB_URL=mysql+asyncmy://... decnet db-reset --i-know-what-im-doing
 | `DECNET_DB_TYPE` | `db-reset` | `mysql` or `sqlite`. |
 | `DECNET_DB_URL` | `db-reset` | Full async DSN. |
 | `DECNET_DB_HOST/PORT/NAME/USER/PASSWORD` | `db-reset` | Fallback DSN components. |
+| `DECNET_REALISM_LLM` | `orchestrate` | LLM backend selector (`ollama` / `fake` / `off`). Default: empty (LLM disabled, templates only). |
+| `DECNET_REALISM_MODEL` | `orchestrate` | Model name for the Ollama backend. Default: `llama3.1`. |
+| `DECNET_REALISM_TIMEOUT` | `orchestrate` | Per-call wall-clock cap. Default: `60`. |
+| `DECNET_REALISM_PERSONAS` | `orchestrate`, `realism import-personas` | Global persona pool path override. |
+| `DECNET_CANARY_HTTP_BASE` | `orchestrate` (canary cultivator), `canary` worker | HTTP callback base URL for cultivated canary artifacts. |
+| `DECNET_CANARY_DNS_ZONE` | `orchestrate` (canary cultivator), `canary` worker | DNS zone for callback subdomains. |
 
 See `env.config.example` at the repo root for full defaults.

@@ -15,6 +15,8 @@ DECNET runs as a small constellation of workers around a FastAPI process. Each w
 | Sniffer | `decnet sniffer --daemon` | `DECNET_EMBED_SNIFFER=1` | Passive PCAP on the decoy bridge |
 | Prober | `decnet probe --daemon` | always runs | Active realism checks |
 | Mutator | `decnet mutate --daemon --watch` | always runs | Runtime fleet mutation |
+| Orchestrator | `decnet orchestrate` | systemd unit | Synthetic life — inter-decky SSH traffic, persona-driven file plants and edits, fake corporate email drops, occasional canary cultivation. Driven by [[Realism]]. Pre-realism this was three workers (`orchestrator` + `emailgen` + an unimplemented file driver); the migration collapsed them into one. |
+| Canary | `decnet canary` | systemd unit | DNS + HTTP listeners that catch attacker callbacks from planted canary tokens. |
 
 Every worker is also how `decnet deploy` spawns them — the deploy path shells out to `python -m decnet.cli <worker> --daemon` so there is exactly one code path, whether you run interactively or under systemd.
 
@@ -82,3 +84,4 @@ If you are chasing a bug across subsystem boundaries, start from those.
 - [[Database-Drivers]] — SQLite vs MySQL.
 - [[Environment-Variables]] — the full env surface.
 - [[Systemd-Setup]] — running each worker as a supervised unit.
+- [[Realism]] — the content engine driving the orchestrator's file + email branches.

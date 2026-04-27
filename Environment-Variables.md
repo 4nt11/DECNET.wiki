@@ -130,6 +130,39 @@ Example override:
 DECNET_CORS_ORIGINS=http://192.168.1.50:9090,https://dashboard.example.com
 ```
 
+## Realism content engine
+
+The orchestrator's per-tick file plants and email drops are driven by
+[`decnet/realism/`](Realism). LLM enrichment for user-class file
+bodies (notes, TODOs, drafts, scripts) is opt-in via these env vars;
+when unset / empty / `off`, the orchestrator falls back to
+deterministic templates and never calls an LLM.
+
+| Name | Type | Default | Required | Consequence |
+|------|------|---------|----------|-------------|
+| `DECNET_REALISM_LLM` | string (`ollama` / `fake` / `off` / unset) | unset | No | Picks the LLM backend in `decnet/realism/llm/factory.py`. Empty / `off` / `none` / `0` / `false` / `disabled` disables enrichment; any other value enables. The orchestrator process-local circuit breaker trips after 3 consecutive failures and falls back to templates for 60 s. |
+| `DECNET_REALISM_MODEL` | string | `llama3.1` | No | Model name passed to `ollama run`. Override per-host in the orchestrator unit's `EnvironmentFile`. |
+| `DECNET_REALISM_TIMEOUT` | float seconds | `60` | No | Per-call wall-clock cap on `ollama run`. Hitting this raises `LLMTimeout`, which counts as one failure for the circuit breaker. |
+| `DECNET_REALISM_PERSONAS` | path | `/etc/decnet/email_personas.json` | No | Override path for the host-wide persona pool consumed by fleet (MACVLAN/IPVLAN) and SWARM-shard deckies. MazeNET-topology deckies use `Topology.email_personas` instead. Path is also resolved by `decnet realism import-personas`. |
+| `DECNET_REALISM_FAKE_OUTPUT` | string | (canned email body) | No | Override the canned text the `fake` backend returns. Only useful in integration tests. |
+
+The renamed predecessors `DECNET_EMAILGEN_LLM` / `_MODEL` / `_TIMEOUT`
+/ `_PERSONAS` / `_FAKE_OUTPUT` are no longer read; pre-v1 clean break.
+
+## Canary worker
+
+The canary worker (`decnet canary`) and the realism canary cultivator
+both read these to know how to embed callbacks in planted artifacts.
+When both are unset, the cultivator can still produce passive bait
+(e.g. `aws_creds`) but raises for generators that require a callback
+host (`ssh_key` DNS, `mysql_dump`).
+
+| Name | Type | Default | Required | Consequence |
+|------|------|---------|----------|-------------|
+| `DECNET_CANARY_HTTP_BASE` | URL (no trailing slash) | unset | No | Public-facing base for HTTP callback URLs (e.g. `https://canary.example.test`). Generators embed `<base>/c/<callback_token>` into artifacts. |
+| `DECNET_CANARY_DNS_ZONE` | DNS zone | unset | No | DNS zone for callback subdomains (e.g. `canary.example.test`). Generators embed `<callback_token>.<zone>` for DNS-trip artifacts (`ssh_key` comments, `mysql_dump` replica `SOURCE_HOST`). |
+| `DECNET_CANARY_BLOB_DIR` | path | `/var/lib/decnet/canary/blobs` | No | On-disk store for operator-uploaded canary blobs, deduplicated by sha256. |
+
 ## Starter `.env.local`
 
 Copy this to the project root as `.env.local`, change every placeholder, and
@@ -181,6 +214,16 @@ DECNET_DB_TYPE=sqlite
 
 # CORS (only needed when the browser is not on the same host:port as the API)
 # DECNET_CORS_ORIGINS=http://192.168.1.50:9090,https://dashboard.example.com
+
+# Realism content engine (LLM enrichment is opt-in; templates are the fallback)
+# DECNET_REALISM_LLM=ollama
+# DECNET_REALISM_MODEL=llama3.1
+# DECNET_REALISM_TIMEOUT=60
+DECNET_REALISM_PERSONAS=/etc/decnet/email_personas.json
+
+# Canary worker (set both to enable callback-bearing artifact generators)
+# DECNET_CANARY_HTTP_BASE=https://canary.example.test
+# DECNET_CANARY_DNS_ZONE=canary.example.test
 ```
 
 ## Notes

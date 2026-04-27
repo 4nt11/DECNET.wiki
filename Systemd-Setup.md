@@ -330,6 +330,62 @@ WantedBy=multi-user.target
 Required env: `DECNET_SYSTEM_LOGS` plus any per-service override
 files referenced by the mutator.
 
+### `/etc/systemd/system/decnet-orchestrator.service`
+
+Single worker that injects synthetic life into the running fleet —
+inter-decky SSH traffic, persona-driven file plants and edits, fake
+corporate email drops, occasional canary cultivation. After the
+realism migration this one unit covers what `decnet-orchestrator`
+and `decnet-emailgen` did separately. The bundled template lives at
+`deploy/decnet-orchestrator.service.j2` and includes
+`SupplementaryGroups=docker` (the worker drives `docker exec`
+against decky containers) plus the realism env block.
+
+```ini
+[Unit]
+Description=DECNET Orchestrator (synthetic life — traffic + file plants + email)
+After=network-online.target decnet-bus.service decnet-api.service
+Wants=decnet-bus.service decnet-api.service
+
+[Service]
+Type=simple
+User=decnet
+Group=decnet
+WorkingDirectory=/opt/DECNET
+EnvironmentFile=-/opt/DECNET/.env.local
+Environment=DECNET_SYSTEM_LOGS=/var/log/decnet/decnet.orchestrator.log
+# LLM enrichment — opt-in. Leave DECNET_REALISM_LLM unset / empty to
+# stay on deterministic templates. Any non-empty value enables.
+Environment=DECNET_REALISM_LLM=
+Environment=DECNET_REALISM_MODEL=llama3.1
+Environment=DECNET_REALISM_TIMEOUT=60
+Environment=DECNET_REALISM_PERSONAS=/etc/decnet/email_personas.json
+ExecStart=/opt/DECNET/.venv/bin/decnet orchestrate
+
+# docker-exec drives decky writes; needs the docker group.
+SupplementaryGroups=docker
+
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The realism content engine is documented separately in
+[[Realism]]. Set `DECNET_CANARY_HTTP_BASE` and
+`DECNET_CANARY_DNS_ZONE` in `.env.local` to enable callback-bearing
+canary cultivation; without them the cultivator falls back to
+non-canary plans for generators that need a callback host.
+
+There is no separate `decnet-emailgen.service` after the migration.
+If your deploy still references one, drop the entry from
+`decnet.target` and remove the unit file.
+
 ## 7. Enable and start
 
 ```bash
@@ -340,7 +396,8 @@ sudo systemctl enable --now \
     decnet-profiler.service \
     decnet-sniffer.service \
     decnet-collect.service \
-    decnet-mutate.service
+    decnet-mutate.service \
+    decnet-orchestrator.service
 ```
 
 Check status and tail logs:

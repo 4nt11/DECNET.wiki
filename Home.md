@@ -33,6 +33,7 @@ Supported Python: 3.11, 3.12, 3.13. Python 3.14 is **not** supported — its new
 - [Database-Drivers](Database-Drivers)
 - [Systemd-Setup](Systemd-Setup)
 - [Logging-and-Syslog](Logging-and-Syslog)
+- [Realism](Realism)
 - [Web-Dashboard](Web-Dashboard)
 - [REST-API-Reference](REST-API-Reference)
 - [Mutation-and-Randomization](Mutation-and-Randomization)
