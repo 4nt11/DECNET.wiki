@@ -19,6 +19,7 @@
 - [Deployment-Modes](Deployment-Modes)
 - [SWARM-Mode](SWARM-Mode)
 - [Tailscale-Global-Deployment](Tailscale-Global-Deployment)
+- [Resource-Footprint](Resource-Footprint)
 - [MazeNET](MazeNET)
 - [Remote-Updates](Remote-Updates)
 - [Environment-Variables](Environment-Variables)
