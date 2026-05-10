@@ -497,8 +497,7 @@ Source: `decnet/profiler/behave_shell/` (~3 868 lines across 12 files).
 
 ## See also
 
-- **BEHAVE-TEXT** — sibling spec for written-text stylometry and lexicometry,
-  implemented by [EYENET](https://github.com/xmartlab/eyenet)
+- **BEHAVE-TEXT** — sibling spec for written-text stylometry and lexicometry
 - [Fingerprinting](Fingerprinting) — all DECNET fingerprint layers
 - [Identity-Resolution](Identity-Resolution) — how observations feed the
   identity clusterer
