@@ -11,8 +11,8 @@ sessions can implement BEHAVE-SHELL extraction and feed the resulting
 primitives into an attribution engine.  DECNET is the reference implementation.
 
 A sibling specification, **BEHAVE-TEXT**, defines equivalent primitives for
-written text — stylometry, lexicometry, and discourse structure — and is
-implemented by [EYENET](https://github.com/xmartlab/eyenet).
+written text: stylometry, lexicometry, and discourse structure. It's in being
+worked on in a different project.
 
 ---
 
