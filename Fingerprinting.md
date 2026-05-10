@@ -178,69 +178,24 @@ Command content reveals intent directly: reconnaissance (`id`, `whoami`,
 persistence (`crontab -e`, `echo >> ~/.bashrc`), exfiltration
 (`curl`, `wget`, `base64`, `scp`).
 
-#### Keystroke dynamics (BEHAVE-SHELL spec)
+#### Keystroke dynamics (BEHAVE-SHELL)
 
-The BEHAVE-SHELL spec (`decnet/profiler/behave_shell/`) extracts
-fine-grained typing and session behaviour from the PTY stream.  These
-become **attribution primitives** — per-`(identity_uuid, primitive)`
-state-machine entries that accumulate evidence across sessions.
+The BEHAVE-SHELL engine (`decnet/profiler/behave_shell/`) extracts **37
+attribution primitives** across six domains from the PTY stream: motor
+(typing cadence, error correction, shell mastery), cognitive (planning depth,
+feedback loop engagement, tool vocabulary), temporal (session duration,
+escalation pattern, landing and exit rituals), environmental (shell type,
+keyboard layout, terminal multiplexer), operational (objective, OPSEC
+discipline, multi-actor detection), and emotional valence (stress response,
+frustration venting).
 
-**Motor patterns** (muscle memory, latency):
+Each primitive feeds a per-`(identity_uuid, primitive)` state machine
+(`unknown → stable → drifting → conflicted → multi_actor`).  When two or
+more primitives independently reach `multi_actor`, an
+`attribution.profile.multi_actor_suspected` bus event fires.
 
-| Primitive | Description |
-|---|---|
-| `interarrival_mean_sec` | Mean time between keystrokes/commands |
-| `interarrival_p75_sec`, `interarrival_p99_sec` | Tail latency — distinguishes human from bot |
-| `flow_rate_cmd_per_sec` | Command execution rate |
-| `burst_event_count` | Clustering in time (burst size) |
-| `typing_speed_wpm` | Estimated words per minute |
-| `error_correction_ratio` | Backspace and correction frequency |
-
-**Cognitive patterns** (decision-making):
-
-| Primitive | Description |
-|---|---|
-| `command_error_rate` | Failure-command ratio |
-| `retry_on_failure_ratio` | Persistence on error |
-| `command_redo_rate` | Repeating the same failed command |
-| `pipeline_breadth`, `pipeline_depth` | Command composition style |
-| `distinct_tools_used` | Toolkit diversity per session |
-| `tool_switch_frequency` | How often the operator changes tool |
-| `verbose_flag_usage` | `-v`/`-vv` flag frequency (confidence proxy) |
-
-**Temporal patterns** (working hours, rhythm):
-
-| Primitive | Description |
-|---|---|
-| `activity_hour_of_day_entropy` | Consistency of working hours |
-| `activity_day_of_week_entropy` | Weekly routine |
-| `session_duration_p50_sec`, `p95_sec` | Session length distribution |
-| `gaps_between_sessions_p50_sec` | Rest period / tool pacing |
-
-**Environmental patterns** (operator setup):
-
-| Primitive | Description |
-|---|---|
-| `shell_type` | bash / sh / zsh / fish / etc. |
-| `environment_vars_entropy` | Degree of environment customisation |
-| `working_directory_volatility` | Directory-jumping frequency |
-| `tty_capabilities` | Terminal rows, cols, and `$TERM` value |
-
-**Operational patterns** (technique selection):
-
-| Primitive | Description |
-|---|---|
-| `privilege_escalation_attempts` | `sudo` / `su` frequency |
-| `lateral_movement_attempts` | SSH/RDP connection attempts |
-| `data_exfiltration_indicators` | `scp`, `curl`, `wget`, `base64`, `zcat` |
-| `credential_access_attempts` | Greping for passwords, SSH key files |
-| `persistence_technique_count` | Crontab edits, `.bashrc` modifications |
-
-Each primitive has a state machine: `unknown → stable → drifting →
-conflicted → multi_actor`.  When two or more primitives independently flag
-`multi_actor` (e.g. two distinct shell types alternating per session),
-an `attribution.profile.multi_actor_suspected` bus event fires — a strong
-indicator of a shared credential or a compromised operator account.
+See **[BEHAVE-SHELL](BEHAVE-SHELL)** for the complete primitive reference,
+computation logic, calibration data, and thresholds.
 
 ---
 

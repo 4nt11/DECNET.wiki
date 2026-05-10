@@ -51,6 +51,7 @@
 - [Testing-and-CI](Testing-and-CI)
 - [Campaign-Clustering](Campaign-Clustering)
 - [Identity-Resolution](Identity-Resolution)
+- [BEHAVE-SHELL](BEHAVE-SHELL)
 - [Performance-Story](Performance-Story)
 - [Tracing-and-Profiling](Tracing-and-Profiling)
 
