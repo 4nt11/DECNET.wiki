@@ -27,6 +27,7 @@
 - [Database-Drivers](Database-Drivers)
 - [Systemd-Setup](Systemd-Setup)
 - [Logging-and-Syslog](Logging-and-Syslog)
+- [Fingerprinting](Fingerprinting)
 - [Service-Bus](Service-Bus)
 - [Realism](Realism)
 - [Web-Dashboard](Web-Dashboard)
